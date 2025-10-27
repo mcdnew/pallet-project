@@ -1,0 +1,271 @@
+generator client {
+  provider        = "prisma-client-js"
+  previewFeatures = ["postgresqlExtensions"]
+}
+
+datasource db {
+  provider   = "postgresql"
+  url        = env("DATABASE_URL")
+  extensions = [postgis]
+}
+
+enum Role {
+  buyer
+  seller
+  admin
+}
+
+enum PalletType {
+  EUR1
+}
+
+enum Grade {
+  A
+  B
+  C
+}
+
+enum Condition {
+  new
+  repaired
+  used
+}
+
+enum ISPM15 {
+  ht
+  mb
+  none
+}
+
+enum LoadMethod {
+  loose
+  bundled
+}
+
+enum PhotoAngle {
+  stamp_left_epal
+  stamp_right_eur
+  center_block
+  top_view
+  bundle_marking
+}
+
+enum ComplianceSeverity {
+  low
+  med
+  high
+}
+
+enum ComplianceType {
+  missing_stamp
+  inconsistent_ispm15
+  non_epal_block
+  missing_angle
+}
+
+enum InquiryStatus {
+  open
+  closed
+}
+
+enum FreightStatus {
+  new
+  quoted
+  closed
+}
+
+model Account {
+  id        String   @id @default(cuid())
+  name      String
+  email     String   @unique
+  role      Role
+  phone     String?
+  companyId String?
+  company   Company? @relation(fields: [companyId], references: [id])
+  country   String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  inquiries Inquiry[]
+  audits    Audit[]
+
+  @@index([email])
+  @@index([companyId])
+}
+
+model Company {
+  id              String   @id @default(cuid())
+  legalName       String
+  vat             String   @unique
+  address         String
+  epalLicenseNo   String?
+  licenseDocUrl   String?
+  verified        Boolean  @default(false)
+  country         String
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  accounts Account[]
+  listings Listing[]
+
+  @@index([vat])
+  @@index([verified])
+}
+
+model Listing {
+  id               String      @id @default(cuid())
+  companyId        String
+  company          Company     @relation(fields: [companyId], references: [id])
+  palletType       PalletType  @default(EUR1)
+  grade            Grade
+  condition        Condition
+  ispm15           ISPM15      @default(none)
+  qtyAvailable     Int
+  minOrder         Int
+  pricePerUnit     Decimal     @db.Decimal(10, 2)
+  incVat           Boolean     @default(false)
+  loadMethod       LoadMethod
+  stackHeightCm    Int?
+  leadTimeDays     Int
+  pickupPostcode   String
+  pickupLat        Float?
+  pickupLon        Float?
+  deliveryRadiusKm Int
+  deliveryOffered  Boolean     @default(false)
+  title            String?
+  description      String?
+  status           String      @default("draft") // draft, pending, active, rejected, archived
+  createdAt        DateTime    @default(now())
+  expiresAt        DateTime?
+  updatedAt        DateTime    @updatedAt
+
+  photos           ListingPhoto[]
+  complianceFlags  ComplianceFlag[]
+  inquiries        Inquiry[]
+
+  @@index([companyId])
+  @@index([pickupPostcode])
+  @@index([status])
+  @@index([createdAt])
+}
+
+model ListingPhoto {
+  id               String     @id @default(cuid())
+  listingId        String
+  listing          Listing    @relation(fields: [listingId], references: [id], onDelete: Cascade)
+  angle            PhotoAngle
+  url              String
+  verifiedMarkers  Json?
+  imageHash        String
+  exif             Json?
+  uploadedAt       DateTime   @default(now())
+  uploaderIpHash   String
+
+  @@index([listingId])
+  @@index([imageHash])
+}
+
+model ComplianceFlag {
+  id        String             @id @default(cuid())
+  listingId String
+  listing   Listing            @relation(fields: [listingId], references: [id], onDelete: Cascade)
+  type      ComplianceType
+  severity  ComplianceSeverity
+  message   String
+  resolved  Boolean            @default(false)
+  createdAt DateTime           @default(now())
+  updatedAt DateTime           @updatedAt
+
+  @@index([listingId])
+  @@index([resolved])
+  @@index([severity])
+}
+
+model Inquiry {
+  id              String        @id @default(cuid())
+  listingId       String
+  listing         Listing       @relation(fields: [listingId], references: [id])
+  buyerCompanyId  String
+  buyerAccount    Account       @relation(fields: [buyerAccountId], references: [id])
+  buyerAccountId  String
+  message         String
+  qtyRequested    Int
+  deliveryNeeded  Boolean       @default(false)
+  status          InquiryStatus @default(open)
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+
+  messages        InquiryMessage[]
+  freightRequests FreightRequest[]
+
+  @@index([listingId])
+  @@index([buyerCompanyId])
+  @@index([status])
+}
+
+model InquiryMessage {
+  id         String   @id @default(cuid())
+  inquiryId  String
+  inquiry    Inquiry  @relation(fields: [inquiryId], references: [id], onDelete: Cascade)
+  senderId   String
+  message    String
+  createdAt  DateTime @default(now())
+
+  @@index([inquiryId])
+  @@index([createdAt])
+}
+
+model FreightRequest {
+  id           String        @id @default(cuid())
+  inquiryId    String
+  inquiry      Inquiry       @relation(fields: [inquiryId], references: [id])
+  fromPostcode String
+  toPostcode   String
+  stacks       Int
+  estWeightKg  Int
+  status       FreightStatus @default(new)
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+
+  @@index([inquiryId])
+  @@index([status])
+}
+
+model Audit {
+  id        String   @id @default(cuid())
+  entity    String
+  entityId  String
+  action    String
+  actorId   String
+  actor     Account  @relation(fields: [actorId], references: [id])
+  meta      Json?
+  timestamp DateTime @default(now())
+
+  @@index([entity, entityId])
+  @@index([actorId])
+  @@index([timestamp])
+}
+
+model InviteCode {
+  code        String    @id
+  role        Role
+  emailDomain String?
+  maxUses     Int       @default(1)
+  usedCount   Int       @default(0)
+  expiresAt   DateTime?
+  createdAt   DateTime  @default(now())
+
+  @@index([code])
+}
+
+model Postcode {
+  id      String @id @default(cuid())
+  country String
+  code    String
+  lat     Float
+  lon     Float
+
+  @@unique([country, code])
+  @@index([country])
+  @@index([code])
+}

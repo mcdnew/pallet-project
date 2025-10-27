@@ -1,0 +1,7 @@
+lockfileVersion: '6.0'
+
+settings:
+  autoInstallPeers: true
+  excludeLinksFromLockfile: false
+
+# This is a minimal stub. Run `pnpm install` to generate the full lock file
